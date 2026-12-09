@@ -60,16 +60,14 @@ void linear_backward(Matrix *Weight_Grads, Matrix *Bias_Grads, Matrix *Input_Gra
 }
 
 Layer layer_create(int n, int p) {
-    Layer layer = {
-        .Weights = mat_init(n, p),
-        .Bias = mat_init(1, p),
-        .dW = mat_init(n, p),
-        .dB = mat_init(1, p)
-    };
+    Layer layer = {.Weights = mat_init(n, p),
+                   .Bias = mat_init(1, p),
+                   .dW = mat_init(n, p),
+                   .dB = mat_init(1, p)};
     return layer;
 }
 
-void layer_free(Layer* layer) {
+void layer_free(Layer *layer) {
     assert(layer != NULL);
     mat_free(&layer->Weights);
     mat_free(&layer->Bias);
@@ -79,15 +77,11 @@ void layer_free(Layer* layer) {
 
 LayerCache cache_create(int m, int p) {
     LayerCache cache = {
-        .Z = mat_init(m, p),
-        .A = mat_init(m, p),
-        .dZ = mat_init(m, p),
-        .dA = mat_init(m, p)
-    };
+        .Z = mat_init(m, p), .A = mat_init(m, p), .dZ = mat_init(m, p), .dA = mat_init(m, p)};
     return cache;
 }
 
-void cache_free(LayerCache* cache) {
+void cache_free(LayerCache *cache) {
     assert(cache != NULL);
     mat_free(&cache->Z);
     mat_free(&cache->A);
@@ -95,7 +89,20 @@ void cache_free(LayerCache* cache) {
     mat_free(&cache->dA);
 }
 
-void layer_weights_init(Layer* layer) {
+void layer_weights_init(Layer *layer) {
     assert(layer != NULL);
     mat_rand_uniform(&layer->Weights, 1);
+}
+
+void hidden_forward(LayerCache *current_cache, const Matrix *Input, const Layer *current_layer) {
+    assert(Input != NULL && current_layer != NULL && current_cache != NULL);
+    linear_forward(&current_cache->Z, Input, &current_layer->Weights, &current_layer->Bias);
+    mat_apply(&current_cache->A, &current_cache->Z, ReLU);
+}
+
+void hidden_backward(Layer* current_layer, LayerCache* current_layer_cache, const Matrix* Input) {
+    assert(current_layer != NULL && current_layer_cache != NULL && Input != NULL);
+    mat_apply(&current_layer_cache->dZ, &current_layer_cache->Z, ReLU_deriv);
+    mat_element_mult(&current_layer_cache->dZ, &current_layer_cache->dA, &current_layer_cache->dZ);
+    linear_backward(&current_layer->dW, &current_layer->dB, NULL, Input, &current_layer->Weights, &current_layer_cache->dZ);
 }

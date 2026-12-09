@@ -242,4 +242,31 @@ void cache_free(LayerCache *cache);
  */
 void layer_weights_init(Layer *layer);
 
+/*
+ * Runs the forward pass of one hidden layer with ReLU activation:
+ *   Z = Input * Weights + Bias,  then  A = ReLU(Z).
+ *
+ * Input is what this layer receives: the data X for the first layer,
+ * or the previous layer's cache A for any later layer.
+ *
+ * With m examples, n inputs per example and p neurons in the layer:
+ *   Input is m x n,
+ *   the layer's Weights are n x p and its Bias is 1 x p,
+ *   and the cache's Z and A must already be m x p.
+ * The cache must be the one created for this layer, with the same p.
+ *
+ * None of the matrices may be NULL or empty. Anything else is a bug in
+ * the calling code and stops the program with an assertion.
+ *
+ * Afterwards, every element of the cache's Z and A has been
+ * overwritten. Both are kept: the backward pass needs Z for ReLU's
+ * derivative, and A is the input to the next layer. The cache's dZ and
+ * dA are not touched.
+ *
+ * Input and the layer are not changed. Input must still hold the same
+ * values when this layer's backward pass runs, since the weight
+ * gradient is computed from it. No memory is allocated.
+ */
+void hidden_forward(LayerCache *current_cache, const Matrix *Input, const Layer *current_layer);
+
 #endif
