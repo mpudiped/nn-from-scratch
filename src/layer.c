@@ -5,74 +5,73 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-void forward_pass(Matrix *P, const Matrix *X, const Matrix *W, const Matrix *b) {
-    assert(P != NULL && X != NULL && W != NULL && b != NULL);
-    assert(X->cols == W->rows);
-    assert(b->rows == 1);
-    assert(b->cols == W->cols);
-    assert(P->rows == X->rows && P->cols == W->cols);
-    linear_forward(P, X, W, b);
-    mat_apply(P, P, sigmoid);
+void forward_pass(Matrix *probs, const Matrix *input, const Matrix *weights, const Matrix *bias) {
+    assert(probs != NULL && input != NULL && weights != NULL && bias != NULL);
+    assert(input->cols == weights->rows);
+    assert(bias->rows == 1);
+    assert(bias->cols == weights->cols);
+    assert(probs->rows == input->rows && probs->cols == weights->cols);
+    linear_forward(probs, input, weights, bias);
+    mat_apply(probs, probs, sigmoid);
 }
 
-void backward_pass(Matrix *dW, Matrix *dB, const Matrix *X, const Matrix *W, const Matrix *P,
-                   const Matrix *Truth) {
-    assert(dW != NULL && dB != NULL && X != NULL && W != NULL && P != NULL && Truth != NULL);
-    assert(P->rows == Truth->rows && P->cols == Truth->cols);
-    assert(X->rows == P->rows);
-    assert(X->cols == dW->rows);
-    assert(W->rows == X->cols && W->cols == P->cols);
-    assert(dB->cols == dW->cols);
-    Matrix dZ = mat_init(P->rows, P->cols);
-    mat_sigmoid_bce_grad(&dZ, Truth, P);
-    linear_backward(dW, dB, NULL, X, W, &dZ);
+void backward_pass(Matrix *weights_grad, Matrix *bias_grad, const Matrix *input,
+                   const Matrix *weights, const Matrix *probs, const Matrix *truth) {
+    assert(weights_grad != NULL && bias_grad != NULL && input != NULL && weights != NULL &&
+           probs != NULL && truth != NULL);
+    assert(probs->rows == truth->rows && probs->cols == truth->cols);
+    assert(input->rows == probs->rows);
+    assert(input->cols == weights_grad->rows);
+    assert(weights->rows == input->cols && weights->cols == probs->cols);
+    assert(bias_grad->cols == weights_grad->cols);
+    Matrix dZ = mat_init(probs->rows, probs->cols);
+    mat_sigmoid_bce_grad(&dZ, truth, probs);
+    linear_backward(weights_grad, bias_grad, NULL, input, weights, &dZ);
     mat_free(&dZ);
 }
 
-void linear_forward(Matrix *Output, const Matrix *Input, const Matrix *Weights,
-                    const Matrix *Bias) {
-    assert(Output != NULL && Input != NULL && Weights != NULL && Bias != NULL);
-    assert(Input->rows == Output->rows);
-    assert(Input->cols == Weights->rows);
-    assert(Weights->cols == Bias->cols);
-    assert(Output->cols == Weights->cols);
-    assert(Bias->rows == 1);
-    mat_mult(Output, Input, Weights);
-    mat_add_row_vec(Output, Output, Bias);
+void linear_forward(Matrix *output, const Matrix *input, const Matrix *weights,
+                    const Matrix *bias) {
+    assert(output != NULL && input != NULL && weights != NULL && bias != NULL);
+    assert(input->rows == output->rows);
+    assert(input->cols == weights->rows);
+    assert(weights->cols == bias->cols);
+    assert(output->cols == weights->cols);
+    assert(bias->rows == 1);
+    mat_mult(output, input, weights);
+    mat_add_row_vec(output, output, bias);
 }
 
-void linear_backward(Matrix *Weight_Grads, Matrix *Bias_Grads, Matrix *Input_Grads,
-                     const Matrix *Input, const Matrix *Weights, const Matrix *Output_Grads) {
-    assert(Weight_Grads != NULL && Bias_Grads != NULL && Input != NULL && Weights != NULL &&
-           Output_Grads != NULL);
-    assert(Input->cols == Weights->rows);
-    if (Input_Grads != NULL) {
-        assert(Input_Grads->rows == Input->rows && Input_Grads->cols == Input->cols);
+void linear_backward(Matrix *weights_grad, Matrix *bias_grad, Matrix *input_grad,
+                     const Matrix *input, const Matrix *weights, const Matrix *output_grad) {
+    assert(weights_grad != NULL && bias_grad != NULL && input != NULL && weights != NULL &&
+           output_grad != NULL);
+    assert(input->cols == weights->rows);
+    if (input_grad != NULL) {
+        assert(input_grad->rows == input->rows && input_grad->cols == input->cols);
     }
-    assert(Weight_Grads->rows == Weights->rows && Weight_Grads->cols == Weights->cols);
-    assert(Output_Grads->rows == Input->rows && Output_Grads->cols == Weights->cols);
-    assert(Bias_Grads->cols == Weights->cols);
-    mat_mult_at_b(Weight_Grads, Input, Output_Grads);
-    mat_sum_cols(Bias_Grads, Output_Grads);
-    if (Input_Grads != NULL) {
-        mat_mult_a_bt(Input_Grads, Output_Grads, Weights);
+    assert(weights_grad->rows == weights->rows && weights_grad->cols == weights->cols);
+    assert(output_grad->rows == input->rows && output_grad->cols == weights->cols);
+    assert(bias_grad->cols == weights->cols);
+    mat_mult_at_b(weights_grad, input, output_grad);
+    mat_sum_cols(bias_grad, output_grad);
+    if (input_grad != NULL) {
+        mat_mult_a_bt(input_grad, output_grad, weights);
     }
 }
 
 Layer layer_create(int n, int p) {
-    Layer layer = {.Weights = mat_init(n, p),
-                   .Bias = mat_init(1, p),
-                   .dW = mat_init(n, p),
-                   .dB = mat_init(1, p)};
+    Layer layer = {
+        .W = mat_init(n, p), .b = mat_init(1, p), .dW = mat_init(n, p), .db = mat_init(1, p)};
     return layer;
 }
 
 void layer_free(Layer *layer) {
     assert(layer != NULL);
-    mat_free(&layer->Weights);
-    mat_free(&layer->Bias);
+    mat_free(&layer->W);
+    mat_free(&layer->b);
     mat_free(&layer->dW);
-    mat_free(&layer->dB);
+    mat_free(&layer->db);
 }
 
 LayerCache cache_create(int m, int p) {
@@ -91,18 +90,42 @@ void cache_free(LayerCache *cache) {
 
 void layer_weights_init(Layer *layer) {
     assert(layer != NULL);
-    mat_rand_uniform(&layer->Weights, 1);
+    mat_rand_uniform(&layer->W, 1);
 }
 
-void hidden_forward(LayerCache *current_cache, const Matrix *Input, const Layer *current_layer) {
-    assert(Input != NULL && current_layer != NULL && current_cache != NULL);
-    linear_forward(&current_cache->Z, Input, &current_layer->Weights, &current_layer->Bias);
+void hidden_forward(LayerCache *current_cache, const Layer *current_layer, const Matrix *input) {
+    assert(input != NULL && current_layer != NULL && current_cache != NULL);
+    linear_forward(&current_cache->Z, input, &current_layer->W, &current_layer->b);
     mat_apply(&current_cache->A, &current_cache->Z, ReLU);
 }
 
-void hidden_backward(Layer* current_layer, LayerCache* current_layer_cache, const Matrix* Input) {
-    assert(current_layer != NULL && current_layer_cache != NULL && Input != NULL);
-    mat_apply(&current_layer_cache->dZ, &current_layer_cache->Z, ReLU_deriv);
-    mat_element_mult(&current_layer_cache->dZ, &current_layer_cache->dA, &current_layer_cache->dZ);
-    linear_backward(&current_layer->dW, &current_layer->dB, NULL, Input, &current_layer->Weights, &current_layer_cache->dZ);
+void hidden_backward(Layer *current_layer, LayerCache *current_cache, Matrix *input_grad,
+                     const Matrix *input) {
+    assert(current_layer != NULL && current_cache != NULL && input != NULL);
+    mat_apply(&current_cache->dZ, &current_cache->Z, ReLU_deriv);
+    mat_element_mult(&current_cache->dZ, &current_cache->dA, &current_cache->dZ);
+    linear_backward(&current_layer->dW, &current_layer->db, input_grad, input, &current_layer->W,
+                    &current_cache->dZ);
+}
+
+void output_forward(LayerCache *current_cache, const Layer *current_layer, const Matrix *input) {
+    assert(input != NULL && current_layer != NULL && current_cache != NULL);
+    linear_forward(&current_cache->Z, input, &current_layer->W, &current_layer->b);
+    mat_apply(&current_cache->A, &current_cache->Z, sigmoid);
+}
+
+void output_backward(Layer *current_layer, LayerCache *current_cache, Matrix *input_grad,
+                     const Matrix *input, const Matrix *truth) {
+    assert(current_layer != NULL && current_cache != NULL && input != NULL && truth != NULL);
+    mat_sigmoid_bce_grad(&current_cache->dZ, truth, &current_cache->A);
+    linear_backward(&current_layer->dW, &current_layer->db, input_grad, input, &current_layer->W,
+                    &current_cache->dZ);
+}
+
+void layer_update(Layer *current_layer, const float learning_rate) {
+    assert(current_layer != NULL && learning_rate > 0);
+    mat_scaled_subtract(&current_layer->W, &current_layer->W, &current_layer->dW, learning_rate);
+    mat_scaled_subtract(&current_layer->b, &current_layer->b, &current_layer->db, learning_rate);
+    mat_zero(&current_layer->dW);
+    mat_zero(&current_layer->db);
 }

@@ -260,6 +260,23 @@ Counts test_matlib(void) {
     }
     counter++;
     
+    const float test_zero_arr[] = {1, 2, 3, 4, 5, 6};
+    Matrix test_zero = mat_from_arr(2, 3, test_zero_arr, ARRAY_LEN(test_zero_arr));
+    mat_zero(&test_zero);
+    pass = 1;
+    for (int i = 0; i < test_zero.rows * test_zero.cols; i++) {
+        if (test_zero.mat[i] != 0) {
+            printf("FAIL zero matrix test: element at row %d, col %d is not 0\n", (i / test_zero.cols), (i % test_zero.cols));
+            pass = 0;
+            fail_counter++;
+            break;
+        }
+    }
+    mat_free(&test_zero);
+    if (pass) {
+        printf("PASS zero matrix test\n");
+    }
+    counter++;
 
     printf("%d tests, %d failed\n", counter, fail_counter);
 

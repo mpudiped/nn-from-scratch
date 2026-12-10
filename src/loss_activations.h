@@ -83,42 +83,42 @@ float binary_cross_entropy_deriv(float y, float p);
 /*
  * Computes the gradient of the average binary cross-entropy loss with
  * respect to Z, the input to the sigmoid, for a whole batch, and stores
- * it in Output.
+ * it in output.
  *
- * ONLY valid when Probs = sigmoid(Z) and the loss is binary
+ * ONLY valid when probs = sigmoid(Z) and the loss is binary
  * cross-entropy. With any other activation or loss, the result is wrong
  * and no error is reported.
  *
- * Each row is one example. Probs holds the predicted probabilities and
- * Truth holds the targets, 0 or 1.
+ * Each row is one example. probs holds the predicted probabilities and
+ * truth holds the targets, 0 or 1.
  *
- * Output, Truth and Probs must not be NULL, and none of them may be
+ * output, truth and probs must not be NULL, and none of them may be
  * empty. All three must have the same number of rows and columns.
  *
  * Anything else is a bug in the calling code and stops the program
  * with an assertion.
  *
- * Afterwards, every element of Output has been overwritten:
- * Output[i][j] is (Probs[i][j] - Truth[i][j]) / m, where m is the
+ * Afterwards, every element of output has been overwritten:
+ * output[i][j] is (probs[i][j] - truth[i][j]) / m, where m is the
  * number of rows, the batch size. Dividing by m matches a loss that is
  * the average over the batch.
- * Output does not need to be zeroed first.
+ * output does not need to be zeroed first.
  *
  * Contains no logs or divisions by p, so it is always finite, including
  * when a probability has rounded to exactly 0 or 1.
  *
- * Output may be the same matrix as Truth or Probs. Otherwise they are
+ * output may be the same matrix as truth or probs. Otherwise they are
  * not changed. No memory is allocated.
  */
-void mat_sigmoid_bce_grad(Matrix *Output, const Matrix *Truth, const Matrix *Probs);
+void mat_sigmoid_bce_grad(Matrix *output, const Matrix *truth, const Matrix *probs);
 
 /*
  * Returns the binary cross-entropy loss averaged over a batch.
  *
- * Each row is one example. Truth holds the targets, 0 or 1, and P holds
+ * Each row is one example. truth holds the targets, 0 or 1, and probs holds
  * the predicted probabilities, normally the output of the forward pass.
  *
- * Truth and P must not be NULL and neither may be empty.
+ * truth and probs must not be NULL and neither may be empty.
  * They must have the same number of rows and columns.
  *
  * Anything else is a bug in the calling code and stops the program
@@ -131,13 +131,13 @@ void mat_sigmoid_bce_grad(Matrix *Output, const Matrix *Truth, const Matrix *Pro
  * that function computes. Gradient checking relies on the two agreeing.
  *
  * Each p is clamped inside binary_cross_entropy, so the result is
- * always finite. A NaN in P stops the program with an assertion.
+ * always finite. A NaN in probs stops the program with an assertion.
  *
  * The result is never negative. If every p is 0.5, it is ln 2, about
  * 0.693, whatever the targets are.
  *
- * Truth and P are not changed. No memory is allocated.
+ * truth and probs are not changed. No memory is allocated.
  */
-float mean_bce(const Matrix *Truth, const Matrix *P);
+float mean_bce(const Matrix *truth, const Matrix *probs);
 
 #endif

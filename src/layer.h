@@ -4,53 +4,29 @@
 #include "matrix.h"
 
 /*
- * The parameters of one fully connected layer, and their gradients:
- * everything about the layer that does not depend on the batch.
- *
- * For a layer with n inputs and p neurons:
- *   Weights and dW are n x p; column j holds neuron j's weights.
- *   Bias and dB are 1 x p; element j is neuron j's bias.
- *
- * Weights and Bias persist for the whole of training and are changed
- * only by the update. dW and dB are overwritten by each backward pass
- * and always have the shapes of Weights and Bias.
- *
- * The values computed from a particular batch (Z, A and their
- * gradients) are kept separately, in a LayerCache with the same p.
- *
- * Create with layer_create and release with layer_free. Pass a Layer
- * by pointer: copying one copies the Matrix handles but not their
- * elements, so both copies would share the same memory.
+ * Conventions for this file: m = examples in the batch, n = inputs per example,
+ * p = neurons in the layer. Every function asserts on NULL, empty or mismatched
+ * matrices, overwrites its outputs completely (no zeroing needed), and allocates
+ * nothing unless stated.
+ */
+
+/*
+ * One layer's parameters and their gradients (independent of batch size).
+ * W, dW: n x p (column j = neuron j's weights). b, db: 1 x p.
+ * Pass by pointer: a copy shares the same element memory.
  */
 typedef struct {
-    Matrix Weights;
-    Matrix Bias;
+    Matrix W;
+    Matrix b;
     Matrix dW;
-    Matrix dB;
+    Matrix db;
 } Layer;
 
 /*
- * The values one layer computes for one batch, kept from the forward
- * pass for the backward pass, and the gradients with respect to them.
- *
- * For a batch of m examples and a layer of p neurons, all four are
- * m x p, one row per example:
- *   Z   the linear output, Input * Weights + Bias, before the activation
- *   A   the activation applied to Z; for the output layer this is P
- *   dZ  dL/dZ, written by the backward pass
- *   dA  dL/dA, the gradient arriving from the layer above, written
- *       there as its Input_Grads. Unused by the output layer, whose dZ
- *       comes directly from the targets.
- *
- * A LayerCache belongs to exactly one Layer, and its p must match that
- * layer's. It does not record which layer: the pairing is up to the
- * caller.
- *
- * Its shapes depend on m, so a different batch size needs a different
- * LayerCache, while the Layer stays the same.
- *
- * Create with cache_create and release with cache_free. Pass it by
- * pointer, for the same reason as Layer.
+ * One layer's values for one batch, all m x p:
+ *   Z = input W + b,  A = activation(Z),  dZ = dL/dZ,  dA = dL/dA.
+ * dA is written by the layer above as its input_grad; unused by the output layer.
+ * Depends on m, so a new batch size needs a new cache. Pass by pointer.
  */
 typedef struct {
     Matrix Z;
@@ -59,214 +35,110 @@ typedef struct {
     Matrix dA;
 } LayerCache;
 
-
 /*
- * Computes the linear part of one layer: Output = Input * Weights + Bias.
- * No activation is applied; the caller applies one afterwards if needed.
- * Used for every layer, hidden or output.
- *
- * Each row is one example, and each column of Weights is one neuron.
- * With m examples, n inputs per example and p neurons:
- *   Input is m x n, Weights is n x p, Bias is 1 x p,
- *   and Output must already be m x p.
- *
- * None of the matrices may be NULL or empty, and Output must not share
- * its memory with Input or Weights. Anything else is a bug in the
- * calling code and stops the program with an assertion.
- *
- * Afterwards, every element of Output has been overwritten:
- * Output[i][j] is the sum over k of Input[i][k] * Weights[k][j],
- * plus Bias[0][j]. Output does not need to be zeroed first.
- *
- * Input, Weights and Bias are not changed. No memory is allocated.
+ * output = input * weights + bias (no activation).
+ * Shapes: input m x n, weights n x p, bias 1 x p, output m x p.
+ * output must not alias input or weights.
  */
-void linear_forward(Matrix *Output, const Matrix *Input, const Matrix *Weights,
-                    const Matrix *Bias);
+void linear_forward(Matrix *output, const Matrix *input, const Matrix *weights, const Matrix *bias);
 
 /*
- * Computes the gradients for the linear part of one layer, given the
- * gradient arriving at its output. Used for every layer, hidden or
- * output.
- *
- * Output_Grads is dL/dZ: the gradient with respect to this layer's
- * linear output Z, BEFORE any activation. For a hidden layer, the caller
- * must first turn the gradient from the layer above (dL/dA) into dL/dZ
- * using the activation's derivative. For the sigmoid output layer with
- * mean_bce, it comes from mat_sigmoid_bce_grad.
- *
- * Input and Weights must be the same matrices this layer used in
- * linear_forward, with Weights not yet updated.
- *
- * With m examples, n inputs and p neurons:
- *   Input is m x n, Weights is n x p, Output_Grads is m x p,
- *   Weight_Grads must already be n x p (the shape of Weights),
- *   Bias_Grads must already be 1 x p (the shape of Bias),
- *   Input_Grads, if given, must already be m x n (the shape of Input).
- *
- * Input_Grads is optional: pass NULL to skip it. That is the usual
- * choice for the first layer, whose input is the data and has nothing
- * below it to pass a gradient to.
- *
- * Apart from Input_Grads, none of the matrices may be NULL or empty.
- * Weight_Grads must not share memory with Input or Output_Grads, and
- * Input_Grads must not share memory with Output_Grads or Weights.
- * Anything else is a bug in the calling code and stops the program
- * with an assertion.
- *
- * Afterwards, every element of the outputs has been overwritten:
- *   Weight_Grads = Input^T * Output_Grads
- *   Bias_Grads   = the column sums of Output_Grads
- *   Input_Grads  = Output_Grads * Weights^T   (dL/dInput, if requested)
- * For a layer above the first, Input_Grads is dL/dA for the layer
- * below it. None of the outputs need to be zeroed first.
- *
- * Input, Weights and Output_Grads are not changed. No memory is
- * allocated.
+ * weights_grad = input^T output_grad,  bias_grad = colsum(output_grad),
+ * input_grad = output_grad weights^T (skipped if NULL, e.g. for the first layer).
+ * output_grad is dL/dZ, i.e. AFTER applying the activation's derivative.
+ * Shapes: input m x n, weights/weights_grad n x p, output_grad m x p,
+ *         bias_grad 1 x p, input_grad m x n.
+ * Requires: same input and weights as the forward pass; weights not yet updated.
  */
-void linear_backward(Matrix *Weight_Grads, Matrix *Bias_Grads, Matrix *Input_Grads,
-                     const Matrix *Input, const Matrix *Weights,
-                     const Matrix *Output_Grads);
+void linear_backward(Matrix *weights_grad, Matrix *bias_grad, Matrix *input_grad,
+                     const Matrix *input, const Matrix *weights, const Matrix *output_grad);
 
 /*
- * Runs the forward pass of one layer of sigmoid neurons:
- * P = sigmoid(X * W + b). This is linear_forward followed by the
- * sigmoid, applied to P in place.
- *
- * With m examples, n inputs and p neurons:
- *   X is m x n, W is n x p, b is 1 x p, and P must already be m x p.
- *
- * None of the matrices may be NULL or empty, and P must not share its
- * memory with X or W. Anything else is a bug in the calling code and
- * stops the program with an assertion.
- *
- * Afterwards, every element of P has been overwritten with the
- * probability for that example and neuron, between 0 and 1. The values
- * before the sigmoid (Z) are not kept, since backward_pass only needs P.
- *
- * X, W and b are not changed. No memory is allocated.
+ * Single-layer network (Phase 2): probs = sigmoid(input * weights + bias).
+ * Shapes: input m x n, weights n x p, bias 1 x p, probs m x p.
+ * Z is not kept.
  */
-void forward_pass(Matrix *P, const Matrix *X, const Matrix *W, const Matrix *b);
+void forward_pass(Matrix *probs, const Matrix *input, const Matrix *weights, const Matrix *bias);
 
 /*
- * Computes the gradients of the average binary cross-entropy loss with
- * respect to W and b, for a layer whose forward pass was forward_pass.
- *
- * ONLY valid when this is the output layer, its activation is the
- * sigmoid, and the loss is mean_bce. It relies on the simplified
- * gradient dL/dZ = (P - Truth) / m from mat_sigmoid_bce_grad.
- *
- * X and W must be the same matrices given to forward_pass, with W not
- * yet updated, P is what forward_pass produced from them, and Truth
- * holds the targets, 0 or 1. With m examples, n inputs and p neurons:
- *   X is m x n, W is n x p, P and Truth are m x p,
- *   dW must already be n x p (the shape of W),
- *   dB must already be 1 x p (the shape of b).
- *
- * None of the matrices may be NULL or empty. Anything else is a bug in
- * the calling code and stops the program with an assertion.
- *
- * Afterwards, every element of dW and dB has been overwritten with the
- * gradients for W and b. They do not need to be zeroed first. The
- * gradient with respect to X is not computed, so this function cannot
- * pass a gradient to a layer below; a network with hidden layers uses
- * mat_sigmoid_bce_grad and linear_backward directly instead.
- *
- * The caller applies the update, for example with mat_scaled_subtract.
- *
- * X, W, P and Truth are not changed. Allocates a temporary m x p matrix
- * for dL/dZ and frees it before returning.
+ * Single-layer network (Phase 2): gradients of mean_bce for a sigmoid output.
+ *   dZ = (probs - Truth) / m,  weights_grad = input^T dZ,  bias_grad = colsum(dZ).
+ * Shapes: input m x n, weights/weights_grad n x p, probs/Truth m x p, bias_grad 1 x p.
+ * Requires: forward_pass already run on the same input and weights.
+ * Does not compute input_grad, so it can't feed a layer below.
+ * Allocates and frees a temporary m x p dZ.
  */
-void backward_pass(Matrix *dW, Matrix *dB, const Matrix *X, const Matrix *W,
-                   const Matrix *P, const Matrix *Truth);
+void backward_pass(Matrix *weights_grad, Matrix *bias_grad, const Matrix *input,
+                   const Matrix *weights, const Matrix *probs, const Matrix *Truth);
 
 /*
- * Creates a layer with n inputs and p neurons: Weights and dW are
- * n x p, Bias and dB are 1 x p, and every element starts at 0.
- *
- * n and p must both be at least 1; anything else stops the program
- * with an assertion.
- *
- * Weights are left at 0. Call layer_weights_init for random starting
- * weights, or fill them directly, for example for a gradient check.
- *
- * If an allocation fails, that field is returned as an empty matrix,
- * as with mat_init, and the first function given it stops with an
- * assertion.
- *
- * The caller owns the returned layer and must release it with
- * layer_free.
+ * Layer with W, dW n x p and b, db 1 x p, all zeros. Free with layer_free.
+ * W stays 0 until layer_weights_init or a manual fill.
  */
 Layer layer_create(int n, int p);
 
-/*
- * Releases all four matrices of a layer and leaves each one empty.
- *
- * layer must not be NULL. Calling it again on the same layer is safe.
- */
+/* Frees all four matrices. Safe to call twice. */
 void layer_free(Layer *layer);
 
 /*
- * Creates the cache for one layer of p neurons on a batch of m
- * examples: Z, A, dZ and dA are all m x p, and every element starts
- * at 0.
- *
- * m and p must both be at least 1; anything else stops the program
- * with an assertion. p must match the p of the Layer this cache will
- * be used with.
- *
- * If an allocation fails, that field is returned as an empty matrix,
- * as with mat_init.
- *
- * The caller owns the returned cache and must release it with
- * cache_free.
+ * Cache with Z, A, dZ, dA all m x p, all zeros. Free with cache_free.
+ * p must match the layer it is used with.
  */
 LayerCache cache_create(int m, int p);
 
-/*
- * Releases all four matrices of a cache and leaves each one empty.
- *
- * cache must not be NULL. Calling it again on the same cache is safe.
- */
+/* Frees all four matrices. Safe to call twice. */
 void cache_free(LayerCache *cache);
 
 /*
- * Fills the layer's Weights with random values, uniformly distributed
- * between -1 and 1, so that its neurons start out different from each
- * other. Bias is not changed and normally stays at 0.
- *
- * Uses rand(): seed the generator once with srand before creating the
- * network, not between layers, so that each layer gets different values
- * and a run can be repeated exactly.
- *
- * layer must not be NULL, and its Weights must not be empty.
+ * Fills W uniformly in [-1, 1]; b is left at 0.
+ * Uses rand(): call srand once at program start, not per layer.
  */
 void layer_weights_init(Layer *layer);
 
 /*
- * Runs the forward pass of one hidden layer with ReLU activation:
- *   Z = Input * Weights + Bias,  then  A = ReLU(Z).
- *
- * Input is what this layer receives: the data X for the first layer,
- * or the previous layer's cache A for any later layer.
- *
- * With m examples, n inputs per example and p neurons in the layer:
- *   Input is m x n,
- *   the layer's Weights are n x p and its Bias is 1 x p,
- *   and the cache's Z and A must already be m x p.
- * The cache must be the one created for this layer, with the same p.
- *
- * None of the matrices may be NULL or empty. Anything else is a bug in
- * the calling code and stops the program with an assertion.
- *
- * Afterwards, every element of the cache's Z and A has been
- * overwritten. Both are kept: the backward pass needs Z for ReLU's
- * derivative, and A is the input to the next layer. The cache's dZ and
- * dA are not touched.
- *
- * Input and the layer are not changed. Input must still hold the same
- * values when this layer's backward pass runs, since the weight
- * gradient is computed from it. No memory is allocated.
+ * Hidden layer forward: Z = input W + b,  A = ReLU(Z).
+ * input is X for the first layer, else the previous cache's A.
+ * Shapes: input m x n, W n x p, b 1 x p, cache Z/A m x p.
+ * Keep input unchanged until this layer's backward pass.
  */
-void hidden_forward(LayerCache *current_cache, const Matrix *Input, const Layer *current_layer);
+void hidden_forward(LayerCache *current_cache, const Layer *current_layer, const Matrix *input);
+
+/*
+ * Hidden layer backward:
+ *   dZ = dA ⊙ ReLU'(Z),  dW = input^T dZ,  db = colsum(dZ),  input_grad = dZ W^T.
+ * Shapes: input m x n, W/dW n x p, db 1 x p, cache Z/dA/dZ m x p, input_grad m x n.
+ * Requires: hidden_forward run on the same input; cache dA already filled by
+ *           the layer above; W not yet updated.
+ * input_grad: the previous cache's dA, or NULL for the first layer.
+ * Does not update W or b.
+ */
+void hidden_backward(Layer *current_layer, LayerCache *current_cache, Matrix *input_grad,
+                     const Matrix *input);
+
+/*
+ * Output layer forward: Z = input W + b,  A = sigmoid(Z) (probabilities).
+ * input is the last hidden cache's A.
+ * Shapes: input m x n, W n x p, b 1 x p, cache Z/A m x p.
+ */
+void output_forward(LayerCache *current_cache, const Layer *current_layer, const Matrix *input);
+
+/*
+ * Output layer backward, sigmoid + mean_bce only:
+ *   dZ = (A - truth) / m,  dW = input^T dZ,  db = colsum(dZ),  input_grad = dZ W^T.
+ * Shapes: input m x n, W/dW n x p, db 1 x p, cache A/dZ and truth m x p, input_grad m x n.
+ * Requires: output_forward run on the same input; W not yet updated.
+ * input_grad: the last hidden cache's dA. The cache's own dA is unused.
+ * Does not update W or b.
+ */
+void output_backward(Layer *current_layer, LayerCache *current_cache, Matrix *input_grad,
+                     const Matrix *input, const Matrix *truth);
+
+/*
+ * Updates weight and bias matrices for a layer then zeroes the gradient matrices:
+ *  W = W - learning_rate * dW, b = b - learning_rate * db.
+ * Shapes: W/dW n x p, b/db 1 x p.
+ * Requires: W and b gradients to be computed from a backward pass on this layer.
+ */
+void layer_update(Layer *current_layer, float learning_rate);
 
 #endif

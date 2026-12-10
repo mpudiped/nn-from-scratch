@@ -28,30 +28,30 @@ float binary_cross_entropy_deriv(float y, float p) {
     return -(y * 1.0f / p - (1 - y) * 1.0f / (1 - p));
 }
 
-void mat_sigmoid_bce_grad(Matrix *Output, const Matrix *Truth, const Matrix *Probs) {
-    assert(Output != NULL && Truth != NULL && Probs != NULL);
-    assert(Output->mat != NULL && Truth->mat != NULL && Probs->mat != NULL);
-    assert(Truth->rows == Probs->rows && Truth->cols == Probs->cols);
-    assert(Output->rows == Truth->rows && Output->cols == Truth->cols);
-    float m = (float)Truth->rows;
-    for (int i = 0; i < Truth->rows; i++) {
-        for (int j = 0; j < Truth->cols; j++) {
-            Output->mat[i * Output->cols + j] =
-                (Probs->mat[i * Probs->cols + j] - Truth->mat[i * Truth->cols + j]) / m;
+void mat_sigmoid_bce_grad(Matrix *output, const Matrix *truth, const Matrix *probs) {
+    assert(output != NULL && truth != NULL && probs != NULL);
+    assert(output->mat != NULL && truth->mat != NULL && probs->mat != NULL);
+    assert(truth->rows == probs->rows && truth->cols == probs->cols);
+    assert(output->rows == truth->rows && output->cols == truth->cols);
+    float m = (float)truth->rows;
+    for (int i = 0; i < truth->rows; i++) {
+        for (int j = 0; j < truth->cols; j++) {
+            output->mat[i * output->cols + j] =
+                (probs->mat[i * probs->cols + j] - truth->mat[i * truth->cols + j]) / m;
         }
     }
 }
 
-float mean_bce(const Matrix *Truth, const Matrix *P) {
-    assert(Truth != NULL && P != NULL);
-    assert(Truth->mat != NULL && P->mat != NULL);
-    assert(Truth->rows == P->rows && Truth->cols == P->cols);
+float mean_bce(const Matrix *truth, const Matrix *probs) {
+    assert(truth != NULL && probs != NULL);
+    assert(truth->mat != NULL && probs->mat != NULL);
+    assert(truth->rows == probs->rows && truth->cols == probs->cols);
     float sum = 0.0f;
-    for (int i = 0; i < Truth->rows; i++) {
-        for (int j = 0; j < Truth->cols; j++) {
-            sum += binary_cross_entropy(Truth->mat[i * Truth->cols + j], P->mat[i * P->cols + j]);
+    for (int i = 0; i < truth->rows; i++) {
+        for (int j = 0; j < truth->cols; j++) {
+            sum += binary_cross_entropy(truth->mat[i * truth->cols + j], probs->mat[i * probs->cols + j]);
         }
     }
-    float average = sum / Truth->rows;
+    float average = sum / truth->rows;
     return average;
 }

@@ -332,6 +332,12 @@ void mat_apply(Matrix *B, const Matrix *A, float (*op)(float));
 void mat_scaled_subtract(Matrix *C, const Matrix *A, const Matrix *B, float s);
 
 /*
+ * Zeroes the matrix A.
+ * Requires: A to not be NULL and A->mat to not be NULL.
+ */
+void mat_zero(Matrix *A);
+
+/*
  * The number of elements in an array: its total size in bytes divided
  * by the size of one element.
  *
@@ -345,8 +351,10 @@ void mat_scaled_subtract(Matrix *C, const Matrix *A, const Matrix *B, float s);
  * The result has type size_t. sizeof does not evaluate its operand, so
  * it is safe to pass any expression.
  */
-#ifndef ARRAY_LEN
+ #ifndef ARRAY_LEN
+
 #define ARRAY_LEN(arr) (sizeof(arr) / sizeof((arr)[0]))
+
 #endif
 
 #endif

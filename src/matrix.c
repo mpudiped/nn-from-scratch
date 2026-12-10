@@ -193,3 +193,12 @@ void mat_scaled_subtract(Matrix *C, const Matrix *A, const Matrix *B, float s) {
         }
     }
 }
+
+void mat_zero(Matrix *A) {
+    assert(A != NULL && A->mat != NULL);
+    for (int i = 0; i < A->rows; i++) {
+        for (int j = 0; j < A->cols; j++) {
+            A->mat[i * A->cols + j] = 0;
+        }
+    }
+}
