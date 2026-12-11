@@ -1,11 +1,12 @@
 #include "loss_activations.h"
 #include "matrix.h"
 #include "layer.h"
+#include "xor.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-int main(void) {
+int and_or(void) {
     const unsigned int SEED = 123123;
     srand(SEED);
 
@@ -62,5 +63,11 @@ int main(void) {
     mat_free(&dW);
     mat_free(&db);
     
+    return 0;
+}
+
+int main(void) {
+    const unsigned int seed = 123123;
+    xor_main(20, seed);
     return 0;
 }
