@@ -46,6 +46,7 @@ runs a matrix multiply.
 ```
 make                  # debug build, with AddressSanitizer and UBSan
 make MODE=release     # optimized build, used for timing
+make run              # build and run the main program
 make test             # build and run the tests
 make clean            # remove all build output
 ```
