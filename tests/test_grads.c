@@ -147,7 +147,7 @@ Counts test_xor_grads(Network *network) {
                 float symmetric_gradient = (forward_nudge_loss - backward_nudge_loss) / (2.0f * h);
                 float relative_error =
                     fabsf(symmetric_gradient - weight_gradient) /
-                    (fmaxf(fabsf(symmetric_gradient), fabsf(current_layer->dW.mat[i * current_layer->dW.cols + j])) + add_den);
+                    (fmaxf(fabsf(symmetric_gradient), fabsf(weight_gradient)) + add_den);
                 if (relative_error < threshold) {
                     printf("PASS Relative gradient error (%g) is within tolerance for layer %zu "
                            "weight at row "
@@ -160,6 +160,35 @@ Counts test_xor_grads(Network *network) {
                            "row %d, col %d\n",
                            relative_error, (layer_ind + 1), i, j);
                 }
+            }
+        }
+        for (int i = 0; i < current_layer->b.cols; i++) {
+            counter++;
+            xor_forward(network, &input, &truth);
+            xor_backward(network, &input, &truth);
+            float bias_gradient = current_layer->db.mat[i];
+
+            float original_bias = current_layer->b.mat[i];
+            current_layer->b.mat[i] += h;
+            float forward_nudge_loss = xor_forward(network, &input, &truth);
+            current_layer->b.mat[i] = original_bias;
+            current_layer->b.mat[i] -= h;
+            float backward_nudge_loss = xor_forward(network, &input, &truth);
+            current_layer->b.mat[i] = original_bias;
+
+            float symmetric_gradient = (forward_nudge_loss - backward_nudge_loss) / (2.0f * h);
+            float relative_error =
+                fabsf(symmetric_gradient - bias_gradient) /
+                (fmaxf(fabsf(symmetric_gradient), fabsf(bias_gradient)) + add_den);
+            if (relative_error < threshold) {
+                printf("PASS Relative gradient error (%g) is within tolerance for layer %zu "
+                       "bias component %d",
+                       relative_error, (layer_ind + 1), i);
+            } else {
+                fail_counter++;
+                printf("FAIL Relative gradient error (%g) is greater than tolerance for layer "
+                       "%zu bias component %d",
+                       relative_error, (layer_ind + 1), i);
             }
         }
     }
