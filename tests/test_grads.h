@@ -1,4 +1,5 @@
 #include "../src/matrix.h"
+#include "../src/xor.h"
 #include "test_helpers.h"
 
 #ifndef TEST_GRADS_H
@@ -29,5 +30,7 @@
  * Allocates and frees its own matrices.
  */
 Counts test_grads(void);
+
+Counts test_xor_grads(Network *network);
 
 #endif

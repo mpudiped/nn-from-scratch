@@ -90,10 +90,11 @@ LayerCache cache_create(int m, int p);
 void cache_free(LayerCache *cache);
 
 /*
- * Fills W uniformly in [-1, 1]; b is left at 0.
+ * Fills W uniformly in [-a, a]; b is left at 0.
+ * a must be greater than 0
  * Uses rand(): call srand once at program start, not per layer.
  */
-void layer_weights_init(Layer *layer);
+void layer_weights_init(Layer *layer, int a);
 
 /*
  * Hidden layer forward: Z = input W + b,  A = ReLU(Z).

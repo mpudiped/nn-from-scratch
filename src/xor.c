@@ -11,8 +11,8 @@ Network xor_init(int h) {
                        .cache1 = cache_create(4, h),
                        .layer2 = layer_create(h, 1),
                        .cache2 = cache_create(4, 1)};
-    layer_weights_init(&network.layer1);
-    layer_weights_init(&network.layer2);
+    layer_weights_init(&network.layer1, 1);
+    layer_weights_init(&network.layer2, 1);
     return network;
 }
 

@@ -2,6 +2,7 @@
 #include "../src/layer.h"
 #include "../src/loss_activations.h"
 #include "../src/matrix.h"
+#include "../src/xor.h"
 #include "test_helpers.h"
 #include <assert.h>
 #include <math.h>
@@ -110,8 +111,63 @@ Counts test_grads(void) {
     mat_free(&dB);
 
     printf("%d tests, %d failed\n", counter, fail_counter);
-
     Counts counts = {.counter = counter, .fail_counter = fail_counter};
+    return counts;
+}
 
+Counts test_xor_grads(Network *network) {
+    const float input_vals[] = {0, 0, 0, 1, 1, 0, 1, 1};
+    const float truth_vals[] = {0, 1, 1, 0};
+    Matrix input = mat_from_arr(4, 2, input_vals, ARRAY_LEN(input_vals));
+    Matrix truth = mat_from_arr(4, 1, truth_vals, ARRAY_LEN(truth_vals));
+    Layer *layers[] = {&network->layer1, &network->layer2};
+
+    const float h = 1e-3f;
+    const float threshold = 1e-2f;
+    const float add_den = 1e-8f;
+    int counter = 0;
+    int fail_counter = 0;
+    for (size_t layer_ind = 0; layer_ind < ARRAY_LEN(layers); layer_ind++) {
+        Layer *current_layer = layers[layer_ind];
+        for (int i = 0; i < current_layer->W.rows; i++) {
+            for (int j = 0; j < current_layer->W.cols; j++) {
+                counter++;
+                xor_forward(network, &input, &truth);
+                xor_backward(network, &input, &truth);
+                float weight_gradient = current_layer->dW.mat[j + i * current_layer->dW.cols];
+
+                float original_weight = current_layer->W.mat[j + i * current_layer->W.cols];
+                current_layer->W.mat[j + i * current_layer->W.cols] += h;
+                float forward_nudge_loss = xor_forward(network, &input, &truth);
+                current_layer->W.mat[j + i * current_layer->W.cols] = original_weight;
+                current_layer->W.mat[j + i * current_layer->W.cols] -= h;
+                float backward_nudge_loss = xor_forward(network, &input, &truth);
+                current_layer->W.mat[j + i * current_layer->W.cols] = original_weight;
+
+                float symmetric_gradient = (forward_nudge_loss - backward_nudge_loss) / (2.0f * h);
+                float relative_error =
+                    fabsf(symmetric_gradient - weight_gradient) /
+                    (fmaxf(fabsf(symmetric_gradient), fabsf(current_layer->dW.mat[i * current_layer->dW.cols + j])) + add_den);
+                if (relative_error < threshold) {
+                    printf("PASS Relative gradient error (%g) is within tolerance for layer %zu "
+                           "weight at row "
+                           "%d, col %d\n",
+                           relative_error, (layer_ind + 1), i, j);
+                } else {
+                    fail_counter++;
+                    printf("FAIL Relative gradient error (%g) is greater than tolerance for layer "
+                           "%zu weight at "
+                           "row %d, col %d\n",
+                           relative_error, (layer_ind + 1), i, j);
+                }
+            }
+        }
+    }
+
+    mat_free(&input);
+    mat_free(&truth);
+
+    printf("%d tests, %d failed\n", counter, fail_counter);
+    Counts counts = {.counter = counter, .fail_counter = fail_counter};
     return counts;
 }

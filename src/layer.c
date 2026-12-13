@@ -88,8 +88,8 @@ void cache_free(LayerCache *cache) {
     mat_free(&cache->dA);
 }
 
-void layer_weights_init(Layer *layer) {
-    assert(layer != NULL);
+void layer_weights_init(Layer *layer, int a) {
+    assert(layer != NULL && a > 0);
     mat_rand_uniform(&layer->W, 1);
 }
 
